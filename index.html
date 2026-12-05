@@ -4,8 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>AI 智慧導航眼鏡</title>
-  <script src="https://jsdelivr.net"></script>
-  <script src="https://jsdelivr.net"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; color: #fff; }
@@ -38,14 +36,13 @@
         <option value="en-US">English</option>
       </select>
     </div>
-    <button id="btn" onclick="startApp()">📷 啟動鏡頭與語音導航</button>
+    <button id="btn">📷 啟動鏡頭與語音導航</button>
     <div id="status">請調高音量，點擊綠色按鈕開始</div>
   </div>
 
   <script>
     const DICT = {
       "zh-TW": {
-        loading: "⏳ 正在載入 AI 模型（約 5 秒）...",
         ready: "✅ 導航啟動！移動鏡頭測試距離",
         danger: "危險！極度靠近，",
         near: "靠近，",
@@ -53,7 +50,6 @@
         items: { person:"行人", bicycle:"腳踏車", car:"汽車", motorcycle:"機車", bus:"公車", truck:"卡車", dog:"狗", cat:"貓", chair:"椅子", couch:"沙發", "dining table":"桌子", toilet:"馬桶", bottle:"瓶子", cup:"杯子", backpack:"背包", umbrella:"雨傘" }
       },
       "zh-CN": {
-        loading: "⏳ 正在加载 AI 模型（约 5 秒）...",
         ready: "✅ 导航启动！移动镜头测试距离",
         danger: "危险！极度靠近，",
         near: "靠近，",
@@ -61,7 +57,6 @@
         items: { person:"行人", bicycle:"自行车", car:"汽车", motorcycle:"摩托车", bus:"公交车", truck:"卡车", dog:"狗", cat:"猫", chair:"椅子", couch:"沙发", "dining table":"桌子", toilet:"马桶", bottle:"瓶子", cup:"杯子", backpack:"背包", umbrella:"雨伞" }
       },
       "en-US": {
-        loading: "⏳ Loading AI Model (5s)...",
         ready: "✅ Active! Move camera to test proximity",
         danger: "Danger! Very close, ",
         near: "Close, ",
@@ -85,8 +80,18 @@
       lastText = text;
     }
 
-    async function startApp() {
-      const btn = document.getElementById("btn");
+    function loadLib(parts) {
+      return new Promise((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "https:" + String.fromCharCode(47, 47) + parts.join(String.fromCharCode(47));
+        s.onload = res;
+        s.onerror = () => rej(new Error("網路下載失敗：" + s.src));
+        document.head.appendChild(s);
+      });
+    }
+
+    document.getElementById("btn").addEventListener("click", async function() {
+      const btn = this;
       const status = document.getElementById("status");
       const video = document.getElementById("video");
       const canvas = document.getElementById("canvas");
@@ -94,17 +99,18 @@
       const lang = document.getElementById("lang").value;
 
       btn.disabled = true;
-      status.innerText = DICT[lang].loading;
-      speak(DICT[lang].loading, false);
 
       try {
-        if (typeof cocoSsd === "undefined") {
-          throw new Error("模型庫尚未載入完成，請等待 3 秒後再按一次按鈕");
-        }
+        status.innerText = "⏳ [1/4] 下載 AI 核心引擎中...";
+        await loadLib(["cdn.jsdelivr.net", "npm", "@tensorflow", "tfjs@3.21.0", "dist", "tf.min.js"]);
 
+        status.innerText = "⏳ [2/4] 下載視覺辨識套件中...";
+        await loadLib(["cdn.jsdelivr.net", "npm", "@tensorflow-models", "coco-ssd@2.2.2", "dist", "coco-ssd.min.js"]);
+
+        status.innerText = "⏳ [3/4] 載入辨識模型（約 5 秒）...";
         const model = await cocoSsd.load({ base: "lite_mobilenet_v2" });
 
-        status.innerText = "⏳ 正在開啟鏡頭，請點選「允許」...";
+        status.innerText = "⏳ [4/4] 開啟鏡頭中，請點選「允許」...";
         let stream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
@@ -187,7 +193,7 @@
         status.innerText = "❌ 錯誤：" + e.message;
         btn.disabled = false;
       }
-    }
+    });
   </script>
 </body>
 </html>
