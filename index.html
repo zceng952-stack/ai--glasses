@@ -1,25 +1,114 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Smart Glasses Prototype</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AI Smart Glasses Turbo</title>
   <style>
-    body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; color: #fff; }
-    #container { position: relative; width: 100vw; height: 100vh; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff;
+    }
+    #container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+    }
     video, canvas {
-      position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
     }
     #ui {
-      position: fixed; top: 16px; left: 16px; right: 16px; z-index: 10;
-      background: rgba(0, 0, 0, 0.72); padding: 14px; border-radius: 12px;
-      border: 1px solid rgba(0, 255, 170, 0.4);
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      background: rgba(10, 15, 20, 0.85);
+      backdrop-filter: blur(8px);
+      padding: 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(0, 230, 118, 0.5);
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .title {
+      font-size: 16px;
+      font-weight: bold;
+      color: #00e676;
+    }
+    select {
+      background: #1e272e;
+      color: #fff;
+      border: 1px solid #00e676;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 14px;
+      outline: none;
     }
     button {
-      width: 100%; padding: 12px; margin-top: 8px; font-size: 16px; font-weight: bold;
-      background: #00e676; color: #000; border: none; border-radius: 8px; cursor: pointer;
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      background: #00e676;
+      color: #000;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
     }
-    #status { font-size: 13px; color: #a7ffeb; margin-top: 8px; line-height: 1.4; }
+    button:disabled { background: #555; color: #aaa; }
+    #status {
+      font-size: 15px;
+      font-weight: bold;
+      color: #a7ffeb;
+      margin-top: 10px;
+      line-height: 1.4;
+    }
+    #perf {
+      font-size: 12px;
+      color: #90a4ae;
+      margin-top: 4px;
+    }
+    #bottom-bar {
+      position: fixed;
+      bottom: 16px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ai-btn {
+      background: rgba(0, 176, 255, 0.92);
+      color: #fff;
+      padding: 13px;
+      font-size: 15px;
+      margin-top: 0;
+    }
+    input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: rgba(0,0,0,0.85);
+      color: #fff;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
@@ -29,141 +118,535 @@
   </div>
 
   <div id="ui">
-    <div>👓 <b>AI Navigation Glasses Test</b></div>
-    <button id="startBtn">📷 Start Rear Camera & Voice</button>
-    <div id="status">Turn up your volume, tap the button, and point the camera ahead.</div>
+    <div class="header-row">
+      <div class="title" id="uiTitle">⚡ AI 極速導航眼鏡</div>
+      <select id="langSelect">
+        <option value="zh-TW">繁體中文</option>
+        <option value="zh-CN">简体中文</option>
+        <option value="en-US">English</option>
+      </select>
+    </div>
+    <button id="startBtn">📷 啟動極速視覺導航</button>
+    <div id="status">請調高手機音量，點擊按鈕並將鏡頭朝向前方。</div>
+    <div id="perf">效能監控：待機中</div>
+  </div>
+
+  <div id="bottom-bar">
+    <input type="password" id="apiKeyInput" placeholder="選填：貼上 Gemini API Key 啟用 AI 識字/看路" />
+    <button class="ai-btn" id="describeBtn">🧠 拍照問 AI：描述前方路況與文字</button>
   </div>
 
   <script>
     const CDN = "https://" + "cdn.jsdelivr.net/npm/";
     function loadScript(path) {
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         const s = document.createElement("script");
         s.src = CDN + path;
         s.onload = resolve;
+        s.onerror = reject;
         document.head.appendChild(s);
       });
     }
 
-    const LABELS_EN = {
-      person: "Person ahead",
-      bicycle: "Watch out, bicycle",
-      car: "Caution, car",
-      motorcycle: "Caution, motorcycle",
-      bus: "Caution, bus",
-      truck: "Caution, truck",
-      "traffic light": "Traffic light ahead",
-      "stop sign": "Stop sign",
-      dog: "Watch out, dog",
-      chair: "Chair ahead",
-      couch: "Couch ahead",
-      "dining table": "Table ahead",
-      stairs: "Watch out, stairs"
+    const I18N = {
+      "zh-TW": {
+        title: "⚡ AI 極速導航眼鏡",
+        startBtn: "📷 啟動極速視覺導航",
+        loadingModel: "⏳ 載入極速推論引擎中...",
+        ready: "✅ 導航已啟動：移動鏡頭測試距離與反應",
+        sysStart: "極速導航啟動",
+        sysActive: "偵測開始",
+        dangerPrefix: "危險！極度靠近，",
+        nearPrefix: "靠近，",
+        left: "左前方",
+        center: "正前方",
+        right: "右前方",
+        has: "有",
+        distDanger: "極近",
+        distNear: "靠近",
+        distFar: "較遠",
+        redLight: "紅燈，請停下",
+        greenLight: "綠燈，可通行",
+        describeBtn: "🧠 拍照問 AI：描述前方路況與文字",
+        analyzing: "🤔 AI 正在分析畫面...",
+        noApiKey: "請先輸入 Gemini API Key",
+        labels: {
+          person: "行人", bicycle: "腳踏車", car: "汽車", motorcycle: "機車",
+          bus: "公車", truck: "卡車", "traffic light": "紅綠燈",
+          "fire hydrant": "消防栓", "stop sign": "停車標誌", bench: "長椅",
+          dog: "狗", cat: "貓", backpack: "背包", umbrella: "雨傘",
+          handbag: "手提包", suitcase: "行李箱", bottle: "瓶子", cup: "杯子",
+          chair: "椅子", couch: "沙發", "potted plant": "盆栽", bed: "床",
+          "dining table": "桌子", toilet: "馬桶", tv: "螢幕", laptop: "筆電",
+          door: "門"
+        }
+      },
+      "zh-CN": {
+        title: "⚡ AI 极速导航眼镜",
+        startBtn: "📷 启动极速视觉导航",
+        loadingModel: "⏳ 加载极速推理引擎中...",
+        ready: "✅ 导航已启动：移动镜头测试距离与反应",
+        sysStart: "极速导航启动",
+        sysActive: "检测开始",
+        dangerPrefix: "危险！极度靠近，",
+        nearPrefix: "靠近，",
+        left: "左前方",
+        center: "正前方",
+        right: "右前方",
+        has: "有",
+        distDanger: "极近",
+        distNear: "靠近",
+        distFar: "较远",
+        redLight: "红灯，请停下",
+        greenLight: "绿灯，可通行",
+        describeBtn: "🧠 拍照问 AI：描述前方路况与文字",
+        analyzing: "🤔 AI 正在分析画面...",
+        noApiKey: "请先输入 Gemini API Key",
+        labels: {
+          person: "行人", bicycle: "自行车", car: "汽车", motorcycle: "摩托车",
+          bus: "公交车", truck: "卡车", "traffic light": "红绿灯",
+          "fire hydrant": "消防栓", "stop sign": "停车标志", bench: "长椅",
+          dog: "狗", cat: "猫", backpack: "背包", umbrella: "雨伞",
+          handbag: "手提包", suitcase: "行李箱", bottle: "瓶子", cup: "杯子",
+          chair: "椅子", couch: "沙发", "potted plant": "盆栽", bed: "床",
+          "dining table": "桌子", toilet: "马桶", tv: "屏幕", laptop: "笔记本",
+          door: "门"
+        }
+      },
+      "en-US": {
+        title: "⚡ AI Turbo Smart Glasses",
+        startBtn: "📷 Start Turbo Navigation",
+        loadingModel: "⏳ Loading Turbo Engine...",
+        ready: "✅ Active: Move camera to test speed & proximity",
+        sysStart: "Turbo system starting",
+        sysActive: "Active",
+        dangerPrefix: "Danger! Very close, ",
+        nearPrefix: "Close, ",
+        left: "Left, ",
+        center: "Ahead, ",
+        right: "Right, ",
+        has: "",
+        distDanger: "VERY CLOSE",
+        distNear: "NEAR",
+        distFar: "FAR",
+        redLight: "Red light, stop",
+        greenLight: "Green light",
+        describeBtn: "🧠 Ask AI: Describe Scene & Text",
+        analyzing: "🤔 AI analyzing...",
+        noApiKey: "Please enter Gemini API Key first",
+        labels: {
+          person: "person", bicycle: "bicycle", car: "car", motorcycle: "motorcycle",
+          bus: "bus", truck: "truck", "traffic light": "traffic light",
+          "fire hydrant": "fire hydrant", "stop sign": "stop sign", bench: "bench",
+          dog: "dog", cat: "cat", backpack: "backpack", umbrella: "umbrella",
+          handbag: "handbag", suitcase: "suitcase", bottle: "bottle", cup: "cup",
+          chair: "chair", couch: "couch", "potted plant": "plant", bed: "bed",
+          "dining table": "table", toilet: "toilet", tv: "screen", laptop: "laptop",
+          door: "door"
+        }
+      }
     };
 
+    let currentLang = "zh-TW";
     let lastSpeakTime = 0;
     let lastSpokenText = "";
+    let lastUrgencyLevel = 0;
+    let isAiSpeaking = false;
 
-    function speak(text) {
+    const langSelect = document.getElementById("langSelect");
+    const uiTitle = document.getElementById("uiTitle");
+    const startBtn = document.getElementById("startBtn");
+    const statusEl = document.getElementById("status");
+    const perfEl = document.getElementById("perf");
+    const describeBtn = document.getElementById("describeBtn");
+
+    langSelect.addEventListener("change", (e) => {
+      currentLang = e.target.value;
+      lastSpokenText = "";
+      const t = I18N[currentLang];
+      uiTitle.innerText = t.title;
+      if (!startBtn.disabled) startBtn.innerText = t.startBtn;
+      describeBtn.innerText = t.describeBtn;
+    });
+
+    function speak(text, urgencyLevel = 1, force = false) {
+      if (isAiSpeaking && !force) return;
       const now = Date.now();
-      if (now - lastSpeakTime < 2500) return;
-      if (text === lastSpokenText && now - lastSpeakTime < 5000) return;
+
+      if (!force) {
+        const isEscalated = (urgencyLevel === 2 && lastUrgencyLevel < 2);
+        const cooldown = urgencyLevel === 2 ? 1400 : 2200;
+
+        if (!isEscalated) {
+          if (now - lastSpeakTime < cooldown) return;
+          if (text === lastSpokenText && now - lastSpeakTime < 3800) return;
+        }
+      }
 
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "en-US";
-      utter.rate = 1.15;
-      window.speechSynthesis.speak(utter);
+      utter.lang = currentLang;
+      utter.rate = urgencyLevel === 2 ? 1.35 : 1.18;
 
+      if (force) {
+        isAiSpeaking = true;
+        utter.onend = () => { isAiSpeaking = false; };
+        utter.onerror = () => { isAiSpeaking = false; };
+      }
+
+      window.speechSynthesis.speak(utter);
       lastSpeakTime = now;
       lastSpokenText = text;
+      lastUrgencyLevel = urgencyLevel;
     }
 
-    async function init() {
-      const startBtn = document.getElementById("startBtn");
-      const statusEl = document.getElementById("status");
-      const video = document.getElementById("video");
-      const canvas = document.getElementById("canvas");
-      const ctx = canvas.getContext("2d");
+    async function requestWakeLock() {
+      try {
+        if ("wakeLock" in navigator) await navigator.wakeLock.request("screen");
+      } catch (e) {}
+    }
 
-      startBtn.addEventListener("click", async () => {
-        startBtn.disabled = true;
-        startBtn.innerText = "⏳ Loading AI Vision Model...";
-        speak("System starting");
+    function detectTrafficLightColor(video, bbox) {
+      try {
+        const [x, y, w, h] = bbox;
+        if (w < 10 || h < 20) return null;
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const offCtx = offCanvas.getContext("2d");
+        offCtx.drawImage(video, x, y, w, h, 0, 0, w, h);
+        const imgData = offCtx.getImageData(0, 0, w, h).data;
 
-        try {
-          await loadScript("@tensorflow/tfjs@3.21.0/dist/tf.min.js");
-          await loadScript("@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js");
+        let redScore = 0, greenScore = 0;
+        const halfH = Math.floor(h / 2);
+        for (let py = 0; py < h; py += 2) {
+          for (let px = 0; px < w; px += 2) {
+            const idx = (py * Math.floor(w) + px) * 4;
+            const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
+            if (py < halfH && r > 180 && r > g * 1.5 && r > b * 1.5) redScore++;
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AI Smart Glasses Turbo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff;
+    }
+    #container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #ui {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      background: rgba(10, 15, 20, 0.85);
+      backdrop-filter: blur(8px);
+      padding: 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(0, 230, 118, 0.5);
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .title {
+      font-size: 16px;
+      font-weight: bold;
+      color: #00e676;
+    }
+    select {
+      background: #1e272e;
+      color: #fff;
+      border: 1px solid #00e676;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      background: #00e676;
+      color: #000;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    button:disabled { background: #555; color: #aaa; }
+    #status {
+      font-size: 15px;
+      font-weight: bold;
+      color: #a7ffeb;
+      margin-top: 10px;
+      line-height: 1.4;
+    }
+    #perf {
+      font-size: 12px;
+      color: #90a4ae;
+      margin-top: 4px;
+    }
+    #bottom-bar {
+      position: fixed;
+      bottom: 16px;
+      left: 12px;
+      right: 12px;
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ai-btn {
+      background: rgba(0, 176, 255, 0.92);
+      color: #fff;
+      padding: 13px;
+      font-size: 15px;
+      margin-top: 0;
+    }
+    input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: rgba(0,0,0,0.85);
+      color: #fff;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div id="container">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
+  </div>
 
-          statusEl.innerText = "Downloading detection model (5~8s on first run)...";
-          const model = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+  <div id="ui">
+    <div class="header-row">
+      <div class="title" id="uiTitle">⚡ AI 極速導航眼鏡</div>
+      <select id="langSelect">
+        <option value="zh-TW">繁體中文</option>
+        <option value="zh-CN">简体中文</option>
+        <option value="en-US">English</option>
+      </select>
+    </div>
+    <button id="startBtn">📷 啟動極速視覺導航</button>
+    <div id="status">請調高手機音量，點擊按鈕並將鏡頭朝向前方。</div>
+    <div id="perf">效能監控：待機中</div>
+  </div>
 
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" },
-            audio: false
-          });
-          video.srcObject = stream;
-          await video.play();
+  <div id="bottom-bar">
+    <input type="password" id="apiKeyInput" placeholder="選填：貼上 Gemini API Key 啟用 AI 識字/看路" />
+    <button class="ai-btn" id="describeBtn">🧠 拍照問 AI：描述前方路況與文字</button>
+  </div>
 
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          startBtn.style.display = "none";
-          statusEl.innerText = "✅ Active: Point camera at people, cars, or obstacles";
-          speak("Obstacle detection active");
-
-          async function detectFrame() {
-            const predictions = await model.detect(video);
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            let biggestObstacle = null;
-            let maxArea = 0;
-
-            predictions.forEach((pred) => {
-              if (pred.score < 0.55) return;
-              const [x, y, w, h] = pred.bbox;
-              const alertText = LABELS_EN[pred.class];
-
-              ctx.strokeStyle = alertText ? "#00e676" : "#ffd166";
-              ctx.lineWidth = 4;
-              ctx.strokeRect(x, y, w, h);
-
-              ctx.fillStyle = alertText ? "#00e676" : "#ffd166";
-              ctx.font = "bold 20px sans-serif";
-              ctx.fillText(
-                `${pred.class} (${Math.round(pred.score * 100)}%)`,
-                x,
-                y > 25 ? y - 8 : y + 24
-              );
-
-              const area = w * h;
-              if (alertText && area > maxArea) {
-                maxArea = area;
-                biggestObstacle = { text: alertText, ratio: area / (canvas.width * canvas.height) };
-              }
-            });
-
-            if (biggestObstacle) {
-              const warning = biggestObstacle.ratio > 0.25
-                ? `Close! ${biggestObstacle.text}`
-                : biggestObstacle.text;
-              statusEl.innerText = `🔊 Voice Alert: ${warning}`;
-              speak(warning);
-            }
-
-            requestAnimationFrame(detectFrame);
-          }
-
-          detectFrame();
-        } catch (err) {
-          statusEl.innerText = "❌ Error: " + err.message;
-          startBtn.disabled = false;
-          startBtn.innerText = "Retry";
-        }
+  <script>
+    const CDN = "https://" + "cdn.jsdelivr.net/npm/";
+    function loadScript(path) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = CDN + path;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
       });
     }
 
-    init();
-  </script>
-</body>
-</html>
+    const I18N = {
+      "zh-TW": {
+        title: "⚡ AI 極速導航眼鏡",
+        startBtn: "📷 啟動極速視覺導航",
+        loadingModel: "⏳ 載入極速推論引擎中...",
+        ready: "✅ 導航已啟動：移動鏡頭測試距離與反應",
+        sysStart: "極速導航啟動",
+        sysActive: "偵測開始",
+        dangerPrefix: "危險！極度靠近，",
+        nearPrefix: "靠近，",
+        left: "左前方",
+        center: "正前方",
+        right: "右前方",
+        has: "有",
+        distDanger: "極近",
+        distNear: "靠近",
+        distFar: "較遠",
+        redLight: "紅燈，請停下",
+        greenLight: "綠燈，可通行",
+        describeBtn: "🧠 拍照問 AI：描述前方路況與文字",
+        analyzing: "🤔 AI 正在分析畫面...",
+        noApiKey: "請先輸入 Gemini API Key",
+        labels: {
+          person: "行人", bicycle: "腳踏車", car: "汽車", motorcycle: "機車",
+          bus: "公車", truck: "卡車", "traffic light": "紅綠燈",
+          "fire hydrant": "消防栓", "stop sign": "停車標誌", bench: "長椅",
+          dog: "狗", cat: "貓", backpack: "背包", umbrella: "雨傘",
+          handbag: "手提包", suitcase: "行李箱", bottle: "瓶子", cup: "杯子",
+          chair: "椅子", couch: "沙發", "potted plant": "盆栽", bed: "床",
+          "dining table": "桌子", toilet: "馬桶", tv: "螢幕", laptop: "筆電",
+          door: "門"
+        }
+      },
+      "zh-CN": {
+        title: "⚡ AI 极速导航眼镜",
+        startBtn: "📷 启动极速视觉导航",
+        loadingModel: "⏳ 加载极速推理引擎中...",
+        ready: "✅ 导航已启动：移动镜头测试距离与反应",
+        sysStart: "极速导航启动",
+        sysActive: "检测开始",
+        dangerPrefix: "危险！极度靠近，",
+        nearPrefix: "靠近，",
+        left: "左前方",
+        center: "正前方",
+        right: "右前方",
+        has: "有",
+        distDanger: "极近",
+        distNear: "靠近",
+        distFar: "较远",
+        redLight: "红灯，请停下",
+        greenLight: "绿灯，可通行",
+        describeBtn: "🧠 拍照问 AI：描述前方路况与文字",
+        analyzing: "🤔 AI 正在分析画面...",
+        noApiKey: "请先输入 Gemini API Key",
+        labels: {
+          person: "行人", bicycle: "自行车", car: "汽车", motorcycle: "摩托车",
+          bus: "公交车", truck: "卡车", "traffic light": "红绿灯",
+          "fire hydrant": "消防栓", "stop sign": "停车标志", bench: "长椅",
+          dog: "狗", cat: "猫", backpack: "背包", umbrella: "雨伞",
+          handbag: "手提包", suitcase: "行李箱", bottle: "瓶子", cup: "杯子",
+          chair: "椅子", couch: "沙发", "potted plant": "盆栽", bed: "床",
+          "dining table": "桌子", toilet: "马桶", tv: "屏幕", laptop: "笔记本",
+          door: "门"
+        }
+      },
+      "en-US": {
+        title: "⚡ AI Turbo Smart Glasses",
+        startBtn: "📷 Start Turbo Navigation",
+        loadingModel: "⏳ Loading Turbo Engine...",
+        ready: "✅ Active: Move camera to test speed & proximity",
+        sysStart: "Turbo system starting",
+        sysActive: "Active",
+        dangerPrefix: "Danger! Very close, ",
+        nearPrefix: "Close, ",
+        left: "Left, ",
+        center: "Ahead, ",
+        right: "Right, ",
+        has: "",
+        distDanger: "VERY CLOSE",
+        distNear: "NEAR",
+        distFar: "FAR",
+        redLight: "Red light, stop",
+        greenLight: "Green light",
+        describeBtn: "🧠 Ask AI: Describe Scene & Text",
+        analyzing: "🤔 AI analyzing...",
+        noApiKey: "Please enter Gemini API Key first",
+        labels: {
+          person: "person", bicycle: "bicycle", car: "car", motorcycle: "motorcycle",
+          bus: "bus", truck: "truck", "traffic light": "traffic light",
+          "fire hydrant": "fire hydrant", "stop sign": "stop sign", bench: "bench",
+          dog: "dog", cat: "cat", backpack: "backpack", umbrella: "umbrella",
+          handbag: "handbag", suitcase: "suitcase", bottle: "bottle", cup: "cup",
+          chair: "chair", couch: "couch", "potted plant": "plant", bed: "bed",
+          "dining table": "table", toilet: "toilet", tv: "screen", laptop: "laptop",
+          door: "door"
+        }
+      }
+    };
 
+    let currentLang = "zh-TW";
+    let lastSpeakTime = 0;
+    let lastSpokenText = "";
+    let lastUrgencyLevel = 0;
+    let isAiSpeaking = false;
+
+    const langSelect = document.getElementById("langSelect");
+    const uiTitle = document.getElementById("uiTitle");
+    const startBtn = document.getElementById("startBtn");
+    const statusEl = document.getElementById("status");
+    const perfEl = document.getElementById("perf");
+    const describeBtn = document.getElementById("describeBtn");
+
+    langSelect.addEventListener("change", (e) => {
+      currentLang = e.target.value;
+      lastSpokenText = "";
+      const t = I18N[currentLang];
+      uiTitle.innerText = t.title;
+      if (!startBtn.disabled) startBtn.innerText = t.startBtn;
+      describeBtn.innerText = t.describeBtn;
+    });
+
+    function speak(text, urgencyLevel = 1, force = false) {
+      if (isAiSpeaking && !force) return;
+      const now = Date.now();
+
+      if (!force) {
+        const isEscalated = (urgencyLevel === 2 && lastUrgencyLevel < 2);
+        const cooldown = urgencyLevel === 2 ? 1400 : 2200;
+
+        if (!isEscalated) {
+          if (now - lastSpeakTime < cooldown) return;
+          if (text === lastSpokenText && now - lastSpeakTime < 3800) return;
+        }
+      }
+
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = currentLang;
+      utter.rate = urgencyLevel === 2 ? 1.35 : 1.18;
+
+      if (force) {
+        isAiSpeaking = true;
+        utter.onend = () => { isAiSpeaking = false; };
+        utter.onerror = () => { isAiSpeaking = false; };
+      }
+
+      window.speechSynthesis.speak(utter);
+      lastSpeakTime = now;
+      lastSpokenText = text;
+      lastUrgencyLevel = urgencyLevel;
+    }
+
+    async function requestWakeLock() {
+      try {
+        if ("wakeLock" in navigator) await navigator.wakeLock.request("screen");
+      } catch (e) {}
+    }
+
+    function detectTrafficLightColor(video, bbox) {
+      try {
+        const [x, y, w, h] = bbox;
+        if (w < 10 || h < 20) return null;
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = w;
+        offCanvas.height = h;
+        const offCtx = offCanvas.getContext("2d");
+        offCtx.drawImage(video, x, y, w, h, 0, 0, w, h);
+        const imgData = offCtx.getImageData(0, 0, w, h).data;
+
+        let redScore = 0, greenScore = 0;
+        const halfH = Math.floor(h / 2);
+        for (let py = 0; py < h; py += 2) {
+          for (let px = 0; px < w; px += 2) {
+            const idx = (py * Math.floor(w) + px) * 4;
+            const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
+            if (py < halfH && r > 180 && r > g * 1.5 && r > b * 1.5) redScore++;
