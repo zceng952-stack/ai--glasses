@@ -3,35 +3,36 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Interactive Christmas Tree</title>
+  <title>AI Smart Glasses Prototype</title>
   <style>
-    body { margin: 0; overflow: hidden; background: #04040c; font-family: sans-serif; }
+    body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; color: #fff; }
+    #container { position: relative; width: 100vw; height: 100vh; }
+    video, canvas {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+    }
     #ui {
-      position: fixed; top: 16px; left: 16px; z-index: 10;
-      color: #fff; background: rgba(15, 15, 30, 0.75); padding: 14px; border-radius: 12px;
-      border: 1px solid rgba(255, 215, 0, 0.4); backdrop-filter: blur(6px);
-      max-width: 260px;
+      position: fixed; top: 16px; left: 16px; right: 16px; z-index: 10;
+      background: rgba(0, 0, 0, 0.72); padding: 14px; border-radius: 12px;
+      border: 1px solid rgba(0, 255, 170, 0.4);
     }
     button {
-      display: block; width: 100%; margin-top: 10px; padding: 10px;
-      background: linear-gradient(135deg, #ffd166, #ffb703); color: #111;
-      font-weight: bold; border: none; border-radius: 8px; cursor: pointer; font-size: 14px;
+      width: 100%; padding: 12px; margin-top: 8px; font-size: 16px; font-weight: bold;
+      background: #00e676; color: #000; border: none; border-radius: 8px; cursor: pointer;
     }
-    #video {
-      position: fixed; bottom: 16px; right: 16px; width: 130px; height: 98px;
-      border-radius: 10px; transform: scaleX(-1); border: 2px solid #ffb703;
-      display: none; object-fit: cover; z-index: 10;
-    }
-    #status { font-size: 12px; color: #ffe599; margin-top: 8px; line-height: 1.4; }
+    #status { font-size: 13px; color: #a7ffeb; margin-top: 8px; line-height: 1.4; }
   </style>
 </head>
 <body>
-  <div id="ui">
-    <div>🎄 <b>3D Interactive Tree</b></div>
-    <button id="camBtn">📷 Enable Camera</button>
-    <div id="status">Open palm: Scatter | Fist: Gather | Move hand: Rotate (or drag screen)</div>
+  <div id="container">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
   </div>
-  <video id="video" playsinline muted></video>
+
+  <div id="ui">
+    <div>👓 <b>AI Navigation Glasses Test</b></div>
+    <button id="startBtn">📷 Start Rear Camera & Voice</button>
+    <div id="status">Turn up your volume, tap the button, and point the camera ahead.</div>
+  </div>
 
   <script>
     const CDN = "https://" + "cdn.jsdelivr.net/npm/";
@@ -44,207 +45,125 @@
       });
     }
 
-    async function initApp() {
-      await loadScript("three@0.128.0/build/three.min.js");
-      await loadScript("@mediapipe/hands@0.4.1646424915/hands.js");
+    const LABELS_EN = {
+      person: "Person ahead",
+      bicycle: "Watch out, bicycle",
+      car: "Caution, car",
+      motorcycle: "Caution, motorcycle",
+      bus: "Caution, bus",
+      truck: "Caution, truck",
+      "traffic light": "Traffic light ahead",
+      "stop sign": "Stop sign",
+      dog: "Watch out, dog",
+      chair: "Chair ahead",
+      couch: "Couch ahead",
+      "dining table": "Table ahead",
+      stairs: "Watch out, stairs"
+    };
 
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
-      camera.position.set(0, 7, 29);
+    let lastSpeakTime = 0;
+    let lastSpokenText = "";
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      document.body.appendChild(renderer.domElement);
+    function speak(text) {
+      const now = Date.now();
+      if (now - lastSpeakTime < 2500) return;
+      if (text === lastSpokenText && now - lastSpeakTime < 5000) return;
 
-      const treeGroup = new THREE.Group();
-      scene.add(treeGroup);
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "en-US";
+      utter.rate = 1.15;
+      window.speechSynthesis.speak(utter);
 
-      const COUNT = 1800;
-      const geometry = new THREE.BufferGeometry();
-      const positions = new Float32Array(COUNT * 3);
-      const treeTargets = new Float32Array(COUNT * 3);
-      const scatterTargets = new Float32Array(COUNT * 3);
-      const colors = new Float32Array(COUNT * 3);
+      lastSpeakTime = now;
+      lastSpokenText = text;
+    }
 
-      for (let i = 0; i < COUNT; i++) {
-        const ratio = i / COUNT;
-        const angle = ratio * Math.PI * 24;
-        const radius = (1 - ratio) * 8.2 + (Math.random() - 0.5) * 0.8;
-        const y = ratio * 18 - 8;
+    async function init() {
+      const startBtn = document.getElementById("startBtn");
+      const statusEl = document.getElementById("status");
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
 
-        treeTargets[i * 3] = Math.cos(angle) * radius;
-        treeTargets[i * 3 + 1] = y;
-        treeTargets[i * 3 + 2] = Math.sin(angle) * radius;
+      startBtn.addEventListener("click", async () => {
+        startBtn.disabled = true;
+        startBtn.innerText = "⏳ Loading AI Vision Model...";
+        speak("System starting");
 
-        scatterTargets[i * 3] = (Math.random() - 0.5) * 48;
-        scatterTargets[i * 3 + 1] = (Math.random() - 0.5) * 38;
-        scatterTargets[i * 3 + 2] = (Math.random() - 0.5) * 48;
-
-        positions[i * 3] = treeTargets[i * 3];
-        positions[i * 3 + 1] = treeTargets[i * 3 + 1];
-        positions[i * 3 + 2] = treeTargets[i * 3 + 2];
-
-        const color = new THREE.Color(Math.random() > 0.35 ? 0xffe066 : 0x70e000);
-        colors[i * 3] = color.r;
-        colors[i * 3 + 1] = color.g;
-        colors[i * 3 + 2] = color.b;
-      }
-
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      const particles = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.24, vertexColors: true }));
-      treeGroup.add(particles);
-
-      const star = new THREE.Mesh(
-        new THREE.OctahedronGeometry(1.2, 0),
-        new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
-      );
-      star.position.set(0, 10.8, 0);
-      treeGroup.add(star);
-
-      const sprites = [];
-      const img = new Image();
-      img.src = './frog.png';
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const d = imgData.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i], g = d[i + 1], b = d[i + 2];
-          const isGrayOrWhite = Math.abs(r - g) < 18 && Math.abs(g - b) < 18 && r > 180;
-          if (isGrayOrWhite) {
-            d[i + 3] = 0;
-          }
-        }
-        ctx.putImageData(imgData, 0, 0);
-
-        const texture = new THREE.CanvasTexture(canvas);
-        const totalFrogs = 48;
-        for (let i = 0; i < totalFrogs; i++) {
-          const ratio = i / totalFrogs;
-          const angle = ratio * Math.PI * 13;
-          const radius = (1 - ratio) * 7.6 + 0.4;
-          const y = ratio * 16.5 - 7.5;
-
-          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-          sprite.scale.set(2.1, 2.1, 1);
-
-          const tx = Math.cos(angle) * radius;
-          const tz = Math.sin(angle) * radius;
-          sprite.position.set(tx, y, tz);
-          treeGroup.add(sprite);
-
-          sprites.push({
-            mesh: sprite,
-            treePos: new THREE.Vector3(tx, y, tz),
-            scatterPos: new THREE.Vector3(
-              (Math.random() - 0.5) * 42,
-              (Math.random() - 0.5) * 32,
-              (Math.random() - 0.5) * 42
-            )
-          });
-        }
-      };
-
-      let isScattered = false;
-      let targetRotY = 0;
-      const videoEl = document.getElementById('video');
-      const statusEl = document.getElementById('status');
-
-      const hands = new Hands({
-        locateFile: (file) => CDN + `@mediapipe/hands@0.4.1646424915/${file}`
-      });
-      hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.55 });
-
-      hands.onResults((results) => {
-        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-          const lm = results.multiHandLandmarks[0];
-          const tips = [8, 12, 16, 20];
-          let avgDist = 0;
-          tips.forEach(idx => {
-            avgDist += Math.hypot(lm[idx].x - lm[0].x, lm[idx].y - lm[0].y);
-          });
-          avgDist /= 4;
-
-          isScattered = avgDist > 0.28;
-          targetRotY = (0.5 - lm[9].x) * 4.5;
-          statusEl.innerText = isScattered ? "✋ Open Palm: Scatter!" : "✊ Fist: Gather!";
-        }
-      });
-
-      document.getElementById('camBtn').addEventListener('click', async () => {
         try {
-          statusEl.innerText = "Requesting camera permission...";
+          await loadScript("@tensorflow/tfjs@3.21.0/dist/tf.min.js");
+          await loadScript("@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js");
+
+          statusEl.innerText = "Downloading detection model (5~8s on first run)...";
+          const model = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "user", width: 320, height: 240 },
+            video: { facingMode: "environment" },
             audio: false
           });
-          videoEl.srcObject = stream;
-          videoEl.style.display = 'block';
-          await videoEl.play();
-          statusEl.innerText = "Loading hand model (3~5s)...";
+          video.srcObject = stream;
+          await video.play();
 
-          async function detectLoop() {
-            if (videoEl.readyState >= 2) {
-              await hands.send({ image: videoEl });
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          startBtn.style.display = "none";
+          statusEl.innerText = "✅ Active: Point camera at people, cars, or obstacles";
+          speak("Obstacle detection active");
+
+          async function detectFrame() {
+            const predictions = await model.detect(video);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            let biggestObstacle = null;
+            let maxArea = 0;
+
+            predictions.forEach((pred) => {
+              if (pred.score < 0.55) return;
+              const [x, y, w, h] = pred.bbox;
+              const alertText = LABELS_EN[pred.class];
+
+              ctx.strokeStyle = alertText ? "#00e676" : "#ffd166";
+              ctx.lineWidth = 4;
+              ctx.strokeRect(x, y, w, h);
+
+              ctx.fillStyle = alertText ? "#00e676" : "#ffd166";
+              ctx.font = "bold 20px sans-serif";
+              ctx.fillText(
+                `${pred.class} (${Math.round(pred.score * 100)}%)`,
+                x,
+                y > 25 ? y - 8 : y + 24
+              );
+
+              const area = w * h;
+              if (alertText && area > maxArea) {
+                maxArea = area;
+                biggestObstacle = { text: alertText, ratio: area / (canvas.width * canvas.height) };
+              }
+            });
+
+            if (biggestObstacle) {
+              const warning = biggestObstacle.ratio > 0.25
+                ? `Close! ${biggestObstacle.text}`
+                : biggestObstacle.text;
+              statusEl.innerText = `🔊 Voice Alert: ${warning}`;
+              speak(warning);
             }
-            requestAnimationFrame(detectLoop);
+
+            requestAnimationFrame(detectFrame);
           }
-          detectLoop();
+
+          detectFrame();
         } catch (err) {
-          statusEl.innerText = "Error: " + err.name + " - " + err.message;
+          statusEl.innerText = "❌ Error: " + err.message;
+          startBtn.disabled = false;
+          startBtn.innerText = "Retry";
         }
-      });
-
-      let touchStartX = 0;
-      window.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; });
-      window.addEventListener('touchmove', e => {
-        const dx = e.touches[0].clientX - touchStartX;
-        targetRotY += dx * 0.01;
-        touchStartX = e.touches[0].clientX;
-      });
-      window.addEventListener('dblclick', () => { isScattered = !isScattered; });
-
-      function animate() {
-        requestAnimationFrame(animate);
-        const posAttr = geometry.attributes.position;
-
-        for (let i = 0; i < COUNT; i++) {
-          const tx = isScattered ? scatterTargets[i*3] : treeTargets[i*3];
-          const ty = isScattered ? scatterTargets[i*3+1] : treeTargets[i*3+1];
-          const tz = isScattered ? scatterTargets[i*3+2] : treeTargets[i*3+2];
-
-          posAttr.array[i*3] += (tx - posAttr.array[i*3]) * 0.08;
-          posAttr.array[i*3+1] += (ty - posAttr.array[i*3+1]) * 0.08;
-          posAttr.array[i*3+2] += (tz - posAttr.array[i*3+2]) * 0.08;
-        }
-        posAttr.needsUpdate = true;
-
-        sprites.forEach(s => {
-          const target = isScattered ? s.scatterPos : s.treePos;
-          s.mesh.position.lerp(target, 0.08);
-        });
-
-        treeGroup.rotation.y += 0.006 + (targetRotY - treeGroup.rotation.y) * 0.05;
-        star.rotation.y += 0.03;
-        renderer.render(scene, camera);
-      }
-      animate();
-
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
       });
     }
 
-    initApp();
+    init();
   </script>
 </body>
 </html>
+
